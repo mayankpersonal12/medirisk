@@ -32,6 +32,27 @@ XGB_MODEL_PATH = (
 JSON_PATH = BASE_DIR / "predictions.json"
 
 
+# Input coding: the API/UI uses 0-based codes, the saved model was fitted on
+# the UCI Cleveland coding, so inputs are translated before preprocessing:
+#   cp    0..3 -> 1..4
+#   slope 0..2 -> 1..3
+#   thal  1/2/3 (fixed, normal, reversible) -> 6/3/7
+#   thal  0 (unknown) -> missing (imputed by the preprocessor)
+CP_TO_MODEL = {0: 1, 1: 2, 2: 3, 3: 4}
+SLOPE_TO_MODEL = {0: 1, 1: 2, 2: 3}
+THAL_TO_MODEL = {0: None, 1: 6, 2: 3, 3: 7}
+
+
+def to_model_coding(patient_data):
+    """Translate API/UI category codes to the coding the model was trained on."""
+    row = dict(patient_data)
+    row["cp"] = CP_TO_MODEL[row["cp"]]
+    row["slope"] = SLOPE_TO_MODEL[row["slope"]]
+    thal = THAL_TO_MODEL[row["thal"]]
+    row["thal"] = float("nan") if thal is None else thal
+    return row
+
+
 # ------------------------------------------------------------
 # Model loading with robust error handling
 # ------------------------------------------------------------
@@ -138,7 +159,7 @@ def predict(patient: PatientData) -> Dict[str, Any]:
     try:
         # Convert validated Pydantic data into dictionary and 1-row DataFrame
         patient_data = patient.model_dump()
-        input_data = pd.DataFrame([patient_data])
+        input_data = pd.DataFrame([to_model_coding(patient_data)])
 
         # Apply saved sklearn preprocessing pipeline
         processed_data = preprocessor.transform(input_data)
